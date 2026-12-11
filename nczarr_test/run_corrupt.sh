@@ -115,8 +115,109 @@ EOF
   return 1;
 }
 
+# A comma separated vector of 2000 ones; longer than NC_MAX_VAR_DIMS
+onesvector() {
+  v="1,1,1,1,1,1,1,1,1,1"
+  v="$v,$v,$v,$v,$v,$v,$v,$v,$v,$v"
+  v="$v,$v,$v,$v,$v,$v,$v,$v,$v,$v"
+  echo "$v,$v"
+}
+
+# The rank, the chunks vector and the dimension names are all taken from the
+# file, so each of them has to be checked before it is used to fill one of the
+# NC_MAX_VAR_DIMS sized dimension vectors.
+
+test_bad_rank() {
+  echo "*** testing rank larger than NC_MAX_VAR_DIMS"
+  name='bad_rank'
+  vec=`onesvector`
+  mkdir -p "${name}.zarr/v"
+  cat > "${name}.zarr/.zgroup" <<-EOF
+{"zarr_format":2}
+EOF
+cat > "${name}.zarr/v/.zarray" <<-EOF
+{
+  "chunks": [${vec}],
+  "compressor": null,
+  "dtype": "<i4",
+  "fill_value": null,
+  "filters": null,
+  "order": "C",
+  "shape": [${vec}],
+  "zarr_format": 2
+}
+EOF
+  set +e
+  "${NCDUMP}" -h "file://${name}.zarr#mode=zarr" > ncdump_${name}_output.txt 2>&1
+  ret=$?
+  set -e
+  test $ret -ne 0
+  grep -q 'NC_MAX_DIMS exceeded' ncdump_${name}_output.txt
+}
+
+test_bad_chunks() {
+  echo "*** testing chunks vector longer than the shape vector"
+  name='bad_chunks'
+  vec=`onesvector`
+  mkdir -p "${name}.zarr/v"
+  cat > "${name}.zarr/.zgroup" <<-EOF
+{"zarr_format":2}
+EOF
+cat > "${name}.zarr/v/.zarray" <<-EOF
+{
+  "chunks": [${vec}],
+  "compressor": null,
+  "dtype": "<i4",
+  "fill_value": null,
+  "filters": null,
+  "order": "C",
+  "shape": [4],
+  "zarr_format": 2
+}
+EOF
+  set +e
+  "${NCDUMP}" -h "file://${name}.zarr#mode=zarr" > ncdump_${name}_output.txt 2>&1
+  ret=$?
+  set -e
+  test $ret -ne 0
+  grep -q 'NCZarr error' ncdump_${name}_output.txt
+}
+
+test_bad_xarray_dims() {
+  echo "*** testing _ARRAY_DIMENSIONS longer than the shape vector"
+  name='bad_xarray_dims'
+  mkdir -p "${name}.zarr/v"
+  cat > "${name}.zarr/.zgroup" <<-EOF
+{"zarr_format":2}
+EOF
+cat > "${name}.zarr/v/.zarray" <<-EOF
+{
+  "chunks": [4],
+  "compressor": null,
+  "dtype": "<i4",
+  "fill_value": null,
+  "filters": null,
+  "order": "C",
+  "shape": [4],
+  "zarr_format": 2
+}
+EOF
+cat > "${name}.zarr/v/.zattrs" <<-EOF
+{"_ARRAY_DIMENSIONS": ["d0","d1","d2"]}
+EOF
+  set +e
+  "${NCDUMP}" -h "file://${name}.zarr#mode=zarr" > ncdump_${name}_output.txt 2>&1
+  ret=$?
+  set -e
+  test $ret -ne 0
+  grep -q 'NCZarr error' ncdump_${name}_output.txt
+}
+
 # run tests
 test_bad_dtype
+test_bad_rank
+test_bad_chunks
+test_bad_xarray_dims
 test_numpy_scalars
 testnoshape1
 if test "x$FEATURE_S3TESTS" = xyes && test "x$FEATURE_S3_INTERNAL" = xyes ; then

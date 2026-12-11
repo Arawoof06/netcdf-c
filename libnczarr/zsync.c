@@ -1595,11 +1595,16 @@ define_var1(NC_FILE_INFO_T* file, NC_GRP_INFO_T* grp, const char* varname)
 	    rank = (zarr_rank = NCJarraylength(jvalue));
 
 	if(zarr_rank > 0) {
+	    /* The nczarr dimension vectors are all fixed at NC_MAX_VAR_DIMS */
+	    if(zarr_rank > NC_MAX_VAR_DIMS) {stat = (THROW(NC_EMAXDIMS)); goto done;}
 	    /* Save the rank of the variable */
 	    if((stat = nc4_var_set_ndims(var, rank))) goto done;
 	    /* extract the shapes */
 	    if((shapes = (size64_t*)malloc(sizeof(size64_t)*(size_t)zarr_rank)) == NULL)
 		{stat = (THROW(NC_ENOMEM)); goto done;}
+	    /* A scalar is written out with shape [1] */
+	    if(NCJarraylength(jvalue) > zarr_rank)
+		{stat = (THROW(NC_ENCZARR)); goto done;}
 	    if((stat = decodeints(jvalue, shapes))) goto done;
 	}
     }
@@ -1626,6 +1631,9 @@ define_var1(NC_FILE_INFO_T* file, NC_GRP_INFO_T* grp, const char* varname)
 		{stat = (THROW(NC_ENCZARR)); goto done;}
 	    if((var->chunksizes = malloc(sizeof(size_t)*(size_t)zarr_rank)) == NULL)
 		{stat = NC_ENOMEM; goto done;}
+	    /* The chunks vector must have one entry per dimension */
+	    if(NCJarraylength(jvalue) != rank)
+		{stat = (THROW(NC_ENCZARR)); goto done;}
 	    if((stat = decodeints(jvalue, chunks))) goto done;
 	    /* validate the chunk sizes */
 	    zvar->chunkproduct = 1;
@@ -2152,6 +2160,10 @@ computedimrefs(NC_FILE_INFO_T* file, NC_VAR_INFO_T* var, int purezarr, int xarra
 	    nclistpush(dimnames,strdup(zdimname));
 	}
     }
+
+    /* There must be exactly one dimension name per dimension */
+    if(nclistlength(dimnames) != (size_t)ndims)
+        {stat = (THROW(NC_ENCZARR)); goto done;}
 
     /* Now, use dimnames to get the dims; create if necessary */
     if((stat = parsedimrefs(file,dimnames,shapes,dims,createdims)))
